@@ -112,3 +112,91 @@ def evaluar_solicitud(solicitud: SolicitudEvaluacion) -> DictamenCredito:
         tasa_aplicada=tasa_final,
         fecha=solicitud.fecha_evaluacion,
     )
+
+
+# ==============================================================================
+# FRONTERA 3: CAPA CONTENEDORA DE ACCIONES (E/S, reloj, API y estado global)
+# ==============================================================================
+
+from dataclasses import asdict
+import datetime
+import random
+
+DB_CLIENTES: dict[str, dict] = {
+    "0912345678": {
+        "nombre": "Ana Torres",
+        "ingresos": 1200.0,
+        "deudas": 300.0,
+        "es_socio_vip": True,
+    },
+    "0987654321": {
+        "nombre": "Carlos Ruiz",
+        "ingresos": 650.0,
+        "deudas": 400.0,
+        "es_socio_vip": False,
+    },
+}
+HISTORIAL_AUDITORIA: list[dict] = []
+
+
+def leer_cliente(cedula: str) -> dict:
+    """Acción de lectura: consulta el registro del cliente en la BD simulada."""
+    cliente = DB_CLIENTES.get(cedula)
+    if not cliente:
+        raise ValueError("Cliente no encontrado")
+    return dict(cliente)
+
+
+def consultar_api_buro(cedula: str) -> int:
+    """Acción no determinista: simula consulta a una API externa de buró."""
+    _ = cedula
+    return random.choice([580, 720, 810])
+
+
+def registrar_auditoria(cliente: dict, dictamen: DictamenCredito) -> None:
+    """Acción de escritura: actualiza estado sin mutar el diccionario de entrada."""
+    DB_CLIENTES[dictamen.cedula] = {
+        **cliente,
+        "ultima_evaluacion": dictamen.fecha,
+    }
+    HISTORIAL_AUDITORIA.append(asdict(dictamen))
+    print(
+        f"[LOG {dictamen.fecha}] Solicitud procesada para "
+        f"{cliente['nombre']}: {dictamen.aprobado}"
+    )
+
+
+def ejecutar_flujo_credito(
+    cedula: str,
+    monto_solicitado: float,
+    plazo_meses: int,
+) -> DictamenCredito:
+    """Orquestador frontera: Leer Estado -> Calcular Decisión -> Escribir Estado."""
+    # 1. Leer Estado (Acciones de entrada)
+    cliente = leer_cliente(cedula)
+    score_buro = consultar_api_buro(cedula)
+    fecha_actual = datetime.date.today().isoformat()
+
+    solicitud = SolicitudEvaluacion(
+        cedula=cedula,
+        nombre=cliente["nombre"],
+        ingresos=cliente["ingresos"],
+        deudas=cliente["deudas"],
+        es_socio_vip=cliente["es_socio_vip"],
+        monto_solicitado=monto_solicitado,
+        plazo_meses=plazo_meses,
+        score_buro=score_buro,
+        fecha_evaluacion=fecha_actual,
+    )
+
+    # 2. Calcular Decisión (Núcleo 100% puro)
+    dictamen = evaluar_solicitud(solicitud)
+
+    # 3. Escribir Estado (Acciones de salida)
+    registrar_auditoria(cliente, dictamen)
+    return dictamen
+
+
+if __name__ == "__main__":
+    resultado = ejecutar_flujo_credito("0912345678", 2400.0, 12)
+    print("Dictamen:", resultado)
